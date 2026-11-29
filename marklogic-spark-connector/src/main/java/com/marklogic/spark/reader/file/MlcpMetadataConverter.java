@@ -1,10 +1,11 @@
 /*
- * Copyright (c) 2023-2025 Progress Software Corporation and/or its subsidiaries or affiliates. All Rights Reserved.
+ * Copyright (c) 2023-2026 Progress Software Corporation and/or its subsidiaries or affiliates. All Rights Reserved.
  */
 package com.marklogic.spark.reader.file;
 
 import com.marklogic.client.io.DocumentMetadataHandle;
 import com.marklogic.client.io.Format;
+import com.marklogic.spark.dom.DOMHelper;
 import org.jdom2.Document;
 import org.jdom2.Element;
 import org.jdom2.JDOMException;
@@ -30,7 +31,9 @@ class MlcpMetadataConverter {
     private final SAXBuilder saxBuilder;
 
     MlcpMetadataConverter() {
-        this.saxBuilder = new SAXBuilder();
+        // Archive files may come from untrusted sources, and this builder parses both the metadata entry and the
+        // embedded "permString" XML, so it must not process DOCTYPE declarations.
+        this.saxBuilder = DOMHelper.newSecureSAXBuilder();
     }
 
     MlcpMetadata convert(InputStream inputStream) throws JDOMException, IOException {

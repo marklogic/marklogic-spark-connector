@@ -8,6 +8,7 @@ import com.marklogic.client.impl.HandleAccessor;
 import com.marklogic.client.io.DOMHandle;
 import com.marklogic.client.io.marker.AbstractWriteHandle;
 import com.marklogic.spark.ConnectorException;
+import org.jdom2.input.SAXBuilder;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.xml.sax.InputSource;
@@ -112,6 +113,26 @@ public class DOMHelper {
         }
         factory.setExpandEntityReferences(false);
         return factory;
+    }
+
+    /**
+     * Returns a JDOM {@code SAXBuilder} that rejects any DOCTYPE declaration, preventing XML External Entity (XXE)
+     * injection (CWE-611) and entity expansion attacks. Use this instead of {@code new SAXBuilder()}, whose defaults
+     * expand external entities.
+     * <p>
+     * {@code XMLConstants.ACCESS_EXTERNAL_DTD/SCHEMA} are intentionally not set. They are unnecessary once DOCTYPE
+     * declarations are disallowed, and they have caused problems in Flux (see {@code AggregateXmlSplitter}).
+     * JDOM applies these features when a document is built, so an XML parser that does not support one of them causes
+     * {@code build} to throw a {@code JDOMException} instead of parsing insecurely.
+     */
+    public static SAXBuilder newSecureSAXBuilder() {
+        SAXBuilder builder = new SAXBuilder();
+        builder.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        builder.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        builder.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        builder.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        builder.setExpandEntities(false);
+        return builder;
     }
 
     public static TransformerFactory newTransformerFactory() throws TransformerConfigurationException {
