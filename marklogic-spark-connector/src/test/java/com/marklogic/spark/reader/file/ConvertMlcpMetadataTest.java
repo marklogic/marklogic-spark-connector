@@ -6,8 +6,11 @@ package com.marklogic.spark.reader.file;
 import com.marklogic.client.io.DocumentMetadataHandle;
 import com.marklogic.client.io.Format;
 import com.marklogic.junit5.PermissionsTester;
+import com.marklogic.spark.ConnectorException;
+import com.marklogic.spark.dom.DOMHelper;
 import com.sun.net.httpserver.HttpServer;
 import org.jdom2.JDOMException;
+import org.jdom2.input.SAXBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
@@ -27,6 +30,17 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConvertMlcpMetadataTest {
 
     private static final String SECRET = "TOP-SECRET-CONTENT";
+
+    @Test
+    void unsupportedParserFeatureFailsBeforeReadingMetadata() {
+        SAXBuilder builder = DOMHelper.newSecureSAXBuilder();
+        String unsupportedFeature = "urn:test:unsupported-sax-feature";
+        builder.setFeature(unsupportedFeature, true);
+
+        ConnectorException ex = assertThrows(ConnectorException.class, () -> new MlcpMetadataConverter(builder));
+        assertInstanceOf(JDOMException.class, ex.getCause());
+        assertTrue(ex.getCause().getMessage().contains(unsupportedFeature));
+    }
 
     @Test
     void test() throws Exception {

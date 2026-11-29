@@ -5,12 +5,14 @@ package com.marklogic.spark.reader.file;
 
 import com.marklogic.client.io.DocumentMetadataHandle;
 import com.marklogic.client.io.Format;
+import com.marklogic.spark.ConnectorException;
 import com.marklogic.spark.dom.DOMHelper;
 import org.jdom2.Document;
 import org.jdom2.Element;
 import org.jdom2.JDOMException;
 import org.jdom2.Namespace;
 import org.jdom2.input.SAXBuilder;
+import org.jdom2.input.sax.SAXEngine;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,16 +30,25 @@ import java.util.Objects;
 class MlcpMetadataConverter {
 
     private static final Namespace SECURITY_NAMESPACE = Namespace.getNamespace("sec", "http://marklogic.com/xdmp/security");
-    private final SAXBuilder saxBuilder;
+    private final SAXEngine saxEngine;
 
     MlcpMetadataConverter() {
         // Archive files may come from untrusted sources, and this builder parses both the metadata entry and the
         // embedded "permString" XML, so it must not process DOCTYPE declarations.
-        this.saxBuilder = DOMHelper.newSecureSAXBuilder();
+        this(DOMHelper.newSecureSAXBuilder());
+    }
+
+    MlcpMetadataConverter(SAXBuilder secureBuilder) {
+        // JDOM applies parser features here. A configuration failure is not a skippable archive error.
+        try {
+            this.saxEngine = secureBuilder.buildEngine();
+        } catch (JDOMException e) {
+            throw new ConnectorException("Unable to configure secure XML parser for MLCP metadata; cause: " + e.getMessage(), e);
+        }
     }
 
     MlcpMetadata convert(InputStream inputStream) throws JDOMException, IOException {
-        Document doc = this.saxBuilder.build(inputStream);
+        Document doc = this.saxEngine.build(inputStream);
         Element mlcpMetadata = doc.getRootElement();
         Element properties = mlcpMetadata.getChild("properties");
 
@@ -141,7 +152,7 @@ class MlcpMetadataConverter {
 
         Map<String, String> roleIdsToNames = buildRoleMap(permissionsList);
 
-        Element perms = this.saxBuilder.build(new StringReader(permString.getText())).getRootElement();
+        Element perms = this.saxEngine.build(new StringReader(permString.getText())).getRootElement();
         for (Element perm : perms.getChildren("permission", SECURITY_NAMESPACE)) {
             String capability = perm.getChildText("capability", SECURITY_NAMESPACE);
             Objects.requireNonNull(capability);

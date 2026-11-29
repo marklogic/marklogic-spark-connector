@@ -122,8 +122,8 @@ public class DOMHelper {
      * <p>
      * {@code XMLConstants.ACCESS_EXTERNAL_DTD/SCHEMA} are intentionally not set. They are unnecessary once DOCTYPE
      * declarations are disallowed, and they have caused problems in Flux (see {@code AggregateXmlSplitter}).
-     * JDOM applies these features when a document is built, so an XML parser that does not support one of them causes
-     * {@code build} to throw a {@code JDOMException} instead of parsing insecurely.
+     * JDOM applies these features when it creates the parser engine (by default on the first document).
+     * Call {@link SAXBuilder#buildEngine()} to detect unsupported features before reading any input.
      */
     public static SAXBuilder newSecureSAXBuilder() {
         SAXBuilder builder = new SAXBuilder();

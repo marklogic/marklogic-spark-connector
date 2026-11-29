@@ -92,7 +92,8 @@ To protect against XML External Entity (XXE) injection attacks (CWE-611), the co
 an MLCP archive (`spark.marklogic.read.files.type=mlcp_archive`) that contains a `DOCTYPE` declaration. Metadata entries
 created by MLCP do not contain a `DOCTYPE` declaration. By default, such an entry causes the read to fail. If
 `spark.marklogic.read.files.abortOnFailure` is set to `false`, the error is logged and the remainder of that archive
-file is skipped.
+file is skipped. If an executor cannot configure the required XML parser security features, the reader fails before
+opening an archive, regardless of `spark.marklogic.read.files.abortOnFailure`.
 
 ## Error handling
 
