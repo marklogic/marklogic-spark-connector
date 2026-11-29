@@ -244,6 +244,7 @@ class ReadMlcpArchiveFilesTest extends AbstractIntegrationTest {
             .format(CONNECTOR_IDENTIFIER)
             .option(Options.READ_FILES_TYPE, "mlcp_archive")
             .option(Options.READ_FILES_ABORT_ON_FAILURE, false)
+            .option(Options.READ_NUM_PARTITIONS, 1)
             .load(
                 writeArchiveWithExternalEntity(tempDir).toString(),
                 "src/test/resources/mlcp-archive-files/files-with-all-metadata.mlcp.zip"
@@ -251,8 +252,9 @@ class ReadMlcpArchiveFilesTest extends AbstractIntegrationTest {
             .sort(new Column("URI"))
             .collectAsList();
 
-        assertEquals(2, rows.size(), "The archive containing the DOCTYPE should be skipped after its error is " +
-            "logged, and the 2 rows from files-with-all-metadata.mlcp.zip should still be returned.");
+        assertEquals(2, rows.size(), "With a single partition, the reader should log the error for the archive " +
+            "containing the DOCTYPE, skip that archive, and continue to the next file, returning the 2 rows from " +
+            "files-with-all-metadata.mlcp.zip.");
         assertEquals("/test/1.xml", rows.get(0).getString(0));
         assertEquals("/test/2.xml", rows.get(1).getString(0));
     }
