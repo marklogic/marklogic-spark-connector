@@ -117,8 +117,7 @@ public class DOMHelper {
 
     /**
      * Returns a JDOM {@code SAXBuilder} that rejects any DOCTYPE declaration, preventing XML External Entity (XXE)
-     * injection (CWE-611) and entity expansion attacks. Use this instead of {@code new SAXBuilder()}, whose defaults
-     * expand external entities.
+     * injection. Use this instead of {@code new SAXBuilder()}, whose defaults expand external entities.
      * <p>
      * {@code XMLConstants.ACCESS_EXTERNAL_DTD/SCHEMA} are intentionally not set. They are unnecessary once DOCTYPE
      * declarations are disallowed, and they have caused problems in Flux (see {@code AggregateXmlSplitter}).
