@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2025 Progress Software Corporation and/or its subsidiaries or affiliates. All Rights Reserved.
+ * Copyright (c) 2023-2026 Progress Software Corporation and/or its subsidiaries or affiliates. All Rights Reserved.
  */
 package com.marklogic.spark.writer.file;
 
@@ -19,6 +19,8 @@ class GzipFileWriter extends DocumentFileWriter {
 
     @Override
     protected Path makeFilePath(String path, String documentUri) {
+        // Validate the URI before adding the extension, which would otherwise hide a trailing ".." segment.
+        FileUtil.verifyNoPathTraversalInDocumentURI(documentUri);
         return FileUtil.makePathFromDocumentURI(path, documentUri + ".gz");
     }
 
