@@ -141,6 +141,7 @@ public class ZipFileWriter implements DataWriter<InternalRow> {
         final String uri = row.getString(0);
         // As of 2.7.0, not doing any special handling for an "opaque" URI which appears to be fine as a zip entry name.
         final String entryName = uri;
+        FileUtil.verifyNoPathTraversal(entryName);
 
         String format = DocumentRowSchema.getFormat(row);
 
@@ -249,8 +250,17 @@ public class ZipFileWriter implements DataWriter<InternalRow> {
      * @return the metadata entry name (e.g., "/doc.xml.BINARY.metadata")
      */
     private String buildMetadataEntryName(String entryName, String format) {
-        MetadataEntryName metadataEntryName = new MetadataEntryName(entryName, format);
-        return metadataEntryName.makeMetadataEntryName();
+        String metadataEntryName = new MetadataEntryName(entryName, format).makeMetadataEntryName();
+        // The entry name has already been validated, so a ".." segment here is introduced by the format, which comes
+        // from the row and is not otherwise validated.
+        if (FileUtil.hasPathTraversal(metadataEntryName)) {
+            throw new ConnectorException(String.format(
+                "Unable to write metadata for document with URI '%s'; its format '%s' results in the zip entry name " +
+                    "'%s', which contains a '..' path segment; that is not allowed as it could cause data to be " +
+                    "written outside of the directory that the zip file is extracted to.",
+                entryName, format, metadataEntryName));
+        }
+        return metadataEntryName;
     }
 
     private boolean hasMetadata(InternalRow row) {

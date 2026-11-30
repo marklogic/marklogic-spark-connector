@@ -174,6 +174,45 @@ class WriteArchiveOfFailedDocumentsTest extends AbstractWriteTest {
         }
     }
 
+    @Test
+    void failedDocumentWithPathTraversalInUri(@TempDir Path tempDir) {
+        CommitResultsTestConsumer.reset();
+
+        SparkSession session = newSparkSession();
+
+        defaultWrite(session.read().format(CONNECTOR_IDENTIFIER)
+            .load("src/test/resources/mixed-files")
+            .repartition(1)
+            .write().format(CONNECTOR_IDENTIFIER)
+            .option(Options.WRITE_COLLECTIONS, "partial-batch")
+            .option(Options.WRITE_URI_SUFFIX, ".json")
+            .option(Options.WRITE_ABORT_ON_FAILURE, false)
+            // Gives one of the three documents that will fail a URI with a ".." segment.
+            .option(Options.WRITE_URI_REPLACE, ".*/mixed-files/hello.xml,'/a/../hello.xml',.*/mixed-files,''")
+            .option(Options.WRITE_ARCHIVE_PATH_FOR_FAILED_DOCUMENTS, tempDir.toFile().getAbsolutePath())
+            .option(Options.WRITE_LISTENER_CLASS_NAME, "com.marklogic.spark.writer.CommitResultsTestConsumer")
+            .option(Options.WRITE_LISTENER_MAX_FAILED_DOCUMENTS, 5)
+        );
+
+        assertCollectionSize("The job should not fail because of the URI with a '..' segment, as the user chose to " +
+            "not abort on a failure. The JSON document should have been written.", "partial-batch", 1);
+        assertEquals(3, CommitResultsTestConsumer.failureCount.get(),
+            "The document with a '..' segment in its URI must still be reported as a failed document.");
+        Set<String> failedUris = CommitResultsTestConsumer.failedDocuments.keySet();
+        assertTrue(failedUris.contains("/a/../hello.xml.json"), "Unexpected failed URIs: " + failedUris);
+
+        List<Row> rows = session.read().format(CONNECTOR_IDENTIFIER)
+            .option(Options.READ_FILES_TYPE, "archive")
+            .load(tempDir.toFile().getAbsolutePath())
+            .sort(new Column("URI"))
+            .collectAsList();
+
+        assertEquals(2, rows.size(), "The document with a '..' segment in its URI should have been left out of the " +
+            "archive, as its URI is not allowed as a zip entry name. The other 2 failed documents should be present.");
+        assertTrue(rows.get(0).getString(0).endsWith("/hello.txt.json"), "Unexpected URI: " + rows.get(0).getString(0));
+        assertTrue(rows.get(1).getString(0).endsWith("/hello2.txt.gz.json"), "Unexpected URI: " + rows.get(1).getString(0));
+    }
+
     private void verifyArchiveRows(List<Row> rows) {
         assertEquals(3, rows.size(), "Expecting one row for each of the 3 failed documents.");
 

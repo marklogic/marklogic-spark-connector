@@ -29,6 +29,7 @@ import com.marklogic.spark.reader.document.DocumentRowBuilder;
 import com.marklogic.spark.reader.document.DocumentRowSchema;
 import com.marklogic.spark.reader.file.TripleRowSchema;
 import com.marklogic.spark.writer.document.DocumentRowConverter;
+import com.marklogic.spark.writer.file.FileUtil;
 import com.marklogic.spark.writer.file.ZipFileWriter;
 import com.marklogic.spark.writer.rdf.RdfRowConverter;
 import org.apache.commons.io.IOUtils;
@@ -362,6 +363,15 @@ class WriteBatcherDataWriter implements DataWriter<InternalRow> {
      * @param failedDoc
      */
     private synchronized void writeFailedDocumentToArchive(DocumentWriteOperation failedDoc) {
+        if (FileUtil.hasPathTraversal(failedDoc.getUri())) {
+            // The archive writer rejects such a URI as a zip entry name. An archive is only written when the user has
+            // chosen not to abort on a failure, so the document is left out of the archive instead of failing the
+            // job. It has already been captured as a failed document.
+            Util.MAIN_LOGGER.warn("Not writing failed document with URI '{}' to the archive file, as its URI " +
+                "contains a '..' path segment, which is not allowed in a zip entry name.", failedDoc.getUri());
+            return;
+        }
+
         AbstractWriteHandle contentHandle = failedDoc.getContent();
         final String stringContent = HandleAccessor.contentAsString(contentHandle);
         Objects.requireNonNull(stringContent);
