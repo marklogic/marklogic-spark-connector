@@ -7,6 +7,7 @@ import com.marklogic.spark.ConnectorException;
 import com.marklogic.spark.Context;
 import com.marklogic.spark.Options;
 import com.marklogic.spark.Util;
+import com.marklogic.spark.core.ExternalServiceValidator;
 import com.smartlogic.classificationserver.client.ClassificationConfiguration;
 
 import java.net.MalformedURLException;
@@ -28,6 +29,7 @@ class ConfigHelper {
 
     ConfigHelper(Context context) {
         this.host = context.getStringOption(Options.WRITE_CLASSIFIER_HOST);
+        ExternalServiceValidator.validateHost(Options.WRITE_CLASSIFIER_HOST, this.host);
         this.port = context.getIntOption(Options.WRITE_CLASSIFIER_PORT, 443, 0);
         this.protocol = "true".equalsIgnoreCase(context.getStringOption(Options.WRITE_CLASSIFIER_HTTP)) ? "http" : "https";
         this.classifierPath = fixPath(context.getStringOption(Options.WRITE_CLASSIFIER_PATH, "/"));
