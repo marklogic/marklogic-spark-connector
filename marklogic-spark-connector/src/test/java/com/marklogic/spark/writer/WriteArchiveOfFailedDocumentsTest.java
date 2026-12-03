@@ -5,7 +5,9 @@ package com.marklogic.spark.writer;
 
 import com.marklogic.spark.ConnectorException;
 import com.marklogic.spark.Options;
+import com.marklogic.spark.Util;
 import com.marklogic.spark.writer.file.FailingFileSystem;
+import nl.altindag.log.LogCaptor;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.spark.sql.Column;
 import org.apache.spark.sql.Row;
@@ -24,6 +26,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -180,19 +183,24 @@ class WriteArchiveOfFailedDocumentsTest extends AbstractWriteTest {
 
         SparkSession session = newSparkSession();
 
-        defaultWrite(session.read().format(CONNECTOR_IDENTIFIER)
-            .load("src/test/resources/mixed-files")
-            .repartition(1)
-            .write().format(CONNECTOR_IDENTIFIER)
-            .option(Options.WRITE_COLLECTIONS, "partial-batch")
-            .option(Options.WRITE_URI_SUFFIX, ".json")
-            .option(Options.WRITE_ABORT_ON_FAILURE, false)
-            // Gives one of the three documents that will fail a URI with a ".." segment.
-            .option(Options.WRITE_URI_REPLACE, ".*/mixed-files/hello.xml,'/a/../hello.xml',.*/mixed-files,''")
-            .option(Options.WRITE_ARCHIVE_PATH_FOR_FAILED_DOCUMENTS, tempDir.toFile().getAbsolutePath())
-            .option(Options.WRITE_LISTENER_CLASS_NAME, "com.marklogic.spark.writer.CommitResultsTestConsumer")
-            .option(Options.WRITE_LISTENER_MAX_FAILED_DOCUMENTS, 5)
-        );
+        try (LogCaptor logCaptor = LogCaptor.forName(Util.MAIN_LOGGER.getName())) {
+            defaultWrite(session.read().format(CONNECTOR_IDENTIFIER)
+                .load("src/test/resources/mixed-files")
+                .repartition(1)
+                .write().format(CONNECTOR_IDENTIFIER)
+                .option(Options.WRITE_COLLECTIONS, "partial-batch")
+                .option(Options.WRITE_URI_SUFFIX, ".json")
+                .option(Options.WRITE_ABORT_ON_FAILURE, false)
+                // Gives one of the three documents that will fail a URI with a ".." segment.
+                .option(Options.WRITE_URI_REPLACE, ".*/mixed-files/hello.xml,'/a/../hello.xml',.*/mixed-files,''")
+                .option(Options.WRITE_ARCHIVE_PATH_FOR_FAILED_DOCUMENTS, tempDir.toFile().getAbsolutePath())
+                .option(Options.WRITE_LISTENER_CLASS_NAME, "com.marklogic.spark.writer.CommitResultsTestConsumer")
+                .option(Options.WRITE_LISTENER_MAX_FAILED_DOCUMENTS, 5)
+            );
+
+            assertTrue(logCaptor.getInfoLogs().stream().anyMatch(log -> log.startsWith("Wrote failed documents to archive file at")),
+                "The archive file should be reported, as two failed documents were written to it; logs: " + logCaptor.getInfoLogs());
+        }
 
         assertCollectionSize("The job should not fail because of the URI with a '..' segment, as the user chose to " +
             "not abort on a failure. The JSON document should have been written.", "partial-batch", 1);
@@ -211,6 +219,39 @@ class WriteArchiveOfFailedDocumentsTest extends AbstractWriteTest {
             "archive, as its URI is not allowed as a zip entry name. The other 2 failed documents should be present.");
         assertTrue(rows.get(0).getString(0).endsWith("/hello.txt.json"), "Unexpected URI: " + rows.get(0).getString(0));
         assertTrue(rows.get(1).getString(0).endsWith("/hello2.txt.gz.json"), "Unexpected URI: " + rows.get(1).getString(0));
+    }
+
+    @Test
+    void everyFailedDocumentHasPathTraversalInUri(@TempDir Path tempDir) {
+        CommitResultsTestConsumer.reset();
+
+        try (LogCaptor logCaptor = LogCaptor.forName(Util.MAIN_LOGGER.getName())) {
+            defaultWrite(newSparkSession().read().format(CONNECTOR_IDENTIFIER)
+                .load("src/test/resources/mixed-files")
+                .repartition(1)
+                .write().format(CONNECTOR_IDENTIFIER)
+                .option(Options.WRITE_COLLECTIONS, "partial-batch")
+                .option(Options.WRITE_URI_SUFFIX, ".json")
+                .option(Options.WRITE_ABORT_ON_FAILURE, false)
+                // Gives each of the three documents that will fail a URI with a ".." segment.
+                .option(Options.WRITE_URI_REPLACE, ".*/mixed-files/hello.json,'/hello.json',.*/mixed-files,'/a/..'")
+                .option(Options.WRITE_ARCHIVE_PATH_FOR_FAILED_DOCUMENTS, tempDir.toFile().getAbsolutePath())
+                .option(Options.WRITE_LISTENER_CLASS_NAME, "com.marklogic.spark.writer.CommitResultsTestConsumer")
+                .option(Options.WRITE_LISTENER_MAX_FAILED_DOCUMENTS, 5)
+            );
+
+            assertCollectionSize("The JSON document should have been written.", "partial-batch", 1);
+            assertEquals(3, CommitResultsTestConsumer.failureCount.get());
+            assertEquals(0, tempDir.toFile().listFiles().length, "No archive file should exist, as none of the " +
+                "failed documents could be added to one.");
+
+            Stream.of("/a/../hello.txt.json", "/a/../hello.xml.json", "/a/../hello2.txt.gz.json").forEach(uri ->
+                assertTrue(logCaptor.getWarnLogs().stream().anyMatch(log ->
+                        log.startsWith("Not writing failed document with URI '" + uri + "' to the archive file")),
+                    "Expected a warning for " + uri + "; warnings: " + logCaptor.getWarnLogs()));
+            assertFalse(logCaptor.getInfoLogs().stream().anyMatch(log -> log.contains("Wrote failed documents to archive file")),
+                "The user must not be pointed to an archive file that does not exist; logs: " + logCaptor.getInfoLogs());
+        }
     }
 
     private void verifyArchiveRows(List<Row> rows) {
