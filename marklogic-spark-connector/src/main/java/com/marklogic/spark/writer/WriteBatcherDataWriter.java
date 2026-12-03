@@ -65,6 +65,9 @@ class WriteBatcherDataWriter implements DataWriter<InternalRow> {
     private final BatchRetrier batchRetrier;
     private final ZipFileWriter archiveWriter;
     private boolean archiveWriterClosed;
+    // The archive file is not created until a failed document is written to it. Written by a WriteBatcher thread and
+    // read by the Spark task thread.
+    private volatile boolean archiveHasDocuments;
 
     private final DocBuilder docBuilder;
 
@@ -384,6 +387,7 @@ class WriteBatcherDataWriter implements DataWriter<InternalRow> {
 
         try {
             archiveWriter.write(row);
+            archiveHasDocuments = true;
         } catch (Exception e) {
             ConnectorException ex = new ConnectorException(String.format(
                 "Unable to write failed documents to archive file at %s; URI of failed document: %s; cause: %s",
@@ -408,7 +412,9 @@ class WriteBatcherDataWriter implements DataWriter<InternalRow> {
         }
         archiveWriterClosed = true;
         archiveWriter.close();
-        if (failedItemCount.get() > 0) {
+        // A failed document is not always written to the archive, so the count of failed documents cannot be used here;
+        // if none were written, the file does not exist.
+        if (archiveHasDocuments) {
             Util.MAIN_LOGGER.info("Wrote failed documents to archive file at {}.", archiveWriter.getZipFilePath());
         }
     }
