@@ -594,30 +594,6 @@ public abstract class Options {
      */
     public static final String WRITE_EMBEDDER_BASE64_ENCODE = WRITE_EMBEDDER_PREFIX + "base64Encode";
 
-    private static final String WRITE_NUCLIA_PREFIX = "spark.marklogic.write.nuclia.";
-
-    /**
-     * Nuclia NUA key for authentication. Required if any Nuclia options are used.
-     * See https://docs.rag.progress.cloud/docs/develop/python-sdk/nua/ for more information.
-     *
-     * @since 3.1.0
-     */
-    public static final String WRITE_NUCLIA_NUA_KEY = WRITE_NUCLIA_PREFIX + "nuaKey";
-
-    /**
-     * Nuclia API URL. Defaults to "https://aws-us-east-2-1.rag.progress.cloud/api/v1" if not specified.
-     *
-     * @since 3.1.0
-     */
-    public static final String WRITE_NUCLIA_API_URL = WRITE_NUCLIA_PREFIX + "apiUrl";
-
-    /**
-     * Maximum number of seconds to wait for Nuclia processing to complete. Defaults to 120 seconds.
-     *
-     * @since 3.1.0
-     */
-    public static final String WRITE_NUCLIA_TIMEOUT = WRITE_NUCLIA_PREFIX + "timeout";
-
     /**
      * Defines the host for classification requests
      *
