@@ -7,7 +7,8 @@ Please see [the User Guide](http://marklogic.github.io/marklogic-spark-connector
 
 For developing and testing the connector, please see the [guide on contributing](/CONTRIBUTING.md).
 
-## Support
+## Support 
+## Test
 
 The MarkLogic connector for Apache Spark is maintained by Progress MarkLogic and distributed under the
 [Apache 2.0 license](https://github.com/marklogic/marklogic-spark-connector/blob/LICENSE).
