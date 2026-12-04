@@ -29,6 +29,7 @@ import com.marklogic.spark.reader.document.DocumentRowBuilder;
 import com.marklogic.spark.reader.document.DocumentRowSchema;
 import com.marklogic.spark.reader.file.TripleRowSchema;
 import com.marklogic.spark.writer.document.DocumentRowConverter;
+import com.marklogic.spark.writer.file.FileUtil;
 import com.marklogic.spark.writer.file.ZipFileWriter;
 import com.marklogic.spark.writer.rdf.RdfRowConverter;
 import org.apache.commons.io.IOUtils;
@@ -64,6 +65,9 @@ class WriteBatcherDataWriter implements DataWriter<InternalRow> {
     private final BatchRetrier batchRetrier;
     private final ZipFileWriter archiveWriter;
     private boolean archiveWriterClosed;
+    // The archive file is not created until a failed document is written to it. Written by a WriteBatcher thread and
+    // read by the Spark task thread.
+    private volatile boolean archiveHasDocuments;
 
     private final DocBuilder docBuilder;
 
@@ -362,6 +366,15 @@ class WriteBatcherDataWriter implements DataWriter<InternalRow> {
      * @param failedDoc
      */
     private synchronized void writeFailedDocumentToArchive(DocumentWriteOperation failedDoc) {
+        if (FileUtil.hasPathTraversal(failedDoc.getUri())) {
+            // The archive writer rejects such a URI as a zip entry name. An archive is only written when the user has
+            // chosen not to abort on a failure, so the document is left out of the archive instead of failing the
+            // job. It has already been captured as a failed document.
+            Util.MAIN_LOGGER.warn("Not writing failed document with URI '{}' to the archive file, as its URI " +
+                "contains a '..' path segment, which is not allowed in a zip entry name.", failedDoc.getUri());
+            return;
+        }
+
         AbstractWriteHandle contentHandle = failedDoc.getContent();
         final String stringContent = HandleAccessor.contentAsString(contentHandle);
         Objects.requireNonNull(stringContent);
@@ -374,6 +387,7 @@ class WriteBatcherDataWriter implements DataWriter<InternalRow> {
 
         try {
             archiveWriter.write(row);
+            archiveHasDocuments = true;
         } catch (Exception e) {
             ConnectorException ex = new ConnectorException(String.format(
                 "Unable to write failed documents to archive file at %s; URI of failed document: %s; cause: %s",
@@ -398,7 +412,9 @@ class WriteBatcherDataWriter implements DataWriter<InternalRow> {
         }
         archiveWriterClosed = true;
         archiveWriter.close();
-        if (failedItemCount.get() > 0) {
+        // A failed document is not always written to the archive, so the count of failed documents cannot be used here;
+        // if none were written, the file does not exist.
+        if (archiveHasDocuments) {
             Util.MAIN_LOGGER.info("Wrote failed documents to archive file at {}.", archiveWriter.getZipFilePath());
         }
     }
