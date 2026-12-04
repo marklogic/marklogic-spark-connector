@@ -11,8 +11,6 @@ import com.marklogic.spark.core.embedding.DocumentAndChunks;
 import com.marklogic.spark.core.embedding.EmbeddingProducer;
 import com.marklogic.spark.core.extraction.ExtractionResult;
 import com.marklogic.spark.core.extraction.TextExtractor;
-import com.marklogic.spark.core.nuclia.NuaClient;
-import com.marklogic.spark.core.nuclia.NucliaDocumentProcessor;
 import com.marklogic.spark.core.splitter.TextSplitter;
 import org.apache.commons.io.IOUtils;
 
@@ -33,8 +31,6 @@ public class DocumentPipeline implements Closeable {
     private final TextClassifier textClassifier;
     private final EmbeddingProducer embeddingProducer;
     private final ChunkSelector chunkSelector;
-    private final NuaClient nuaClient;
-    private final NucliaDocumentProcessor nucliaProcessor;
 
     public DocumentPipeline(TextExtractor textExtractor, TextSplitter textSplitter, TextClassifier textClassifier, EmbeddingProducer embeddingProducer, ChunkSelector chunkSelector) {
         this.textExtractor = textExtractor;
@@ -42,42 +38,14 @@ public class DocumentPipeline implements Closeable {
         this.textClassifier = textClassifier;
         this.embeddingProducer = embeddingProducer;
         this.chunkSelector = chunkSelector;
-        this.nuaClient = null;
-        this.nucliaProcessor = null;
-    }
-
-    /**
-     * Constructor for Nuclia-based pipeline. Nuclia handles extraction, splitting, and embedding generation.
-     *
-     * @param nuaClient      the Nuclia Understanding API client for processing
-     * @param textClassifier optional text classifier (can be null)
-     * @since 3.1.0
-     */
-    public DocumentPipeline(NuaClient nuaClient, TextClassifier textClassifier) {
-        this.nuaClient = nuaClient;
-        this.nucliaProcessor = new NucliaDocumentProcessor(nuaClient);
-        this.textClassifier = textClassifier;
-        this.textExtractor = null;
-        this.textSplitter = null;
-        this.embeddingProducer = null;
-        this.chunkSelector = null;
     }
 
     @Override
     public void close() throws IOException {
         IOUtils.closeQuietly(textClassifier);
-        IOUtils.closeQuietly(nuaClient);
     }
 
     // Package-private getters for testing
-    NuaClient getNuaClient() {
-        return nuaClient;
-    }
-
-    TextClassifier getTextClassifier() {
-        return textClassifier;
-    }
-
     TextExtractor getTextExtractor() {
         return textExtractor;
     }
@@ -90,20 +58,11 @@ public class DocumentPipeline implements Closeable {
         return embeddingProducer;
     }
 
-    ChunkSelector getChunkSelector() {
-        return chunkSelector;
-    }
-
     /**
      * Implements the pipeline for processing documents via text extraction, text splitting, text classification, and
      * embedding generation.
      */
     public void processDocuments(List<DocumentInputs> inputs) {
-        if (nucliaProcessor != null) {
-            processWithNuclia(inputs);
-            return;
-        }
-
         if (textExtractor != null) {
             inputs.stream().forEach(this::extractText);
         }
@@ -118,15 +77,6 @@ public class DocumentPipeline implements Closeable {
 
         if (embeddingProducer != null) {
             addEmbeddings(inputs);
-        }
-    }
-
-    private void processWithNuclia(List<DocumentInputs> inputs) {
-        nucliaProcessor.processDocuments(inputs);
-
-        // Optionally classify after Nuclia processing
-        if (textClassifier != null) {
-            classifyText(inputs);
         }
     }
 

@@ -130,16 +130,6 @@ class XmlChunkDocumentProducer extends AbstractChunkDocumentProducer {
             }
         }
 
-        if (chunkInputs.getMetadata() != null) {
-            Element metadataElement = doc.createElementNS(chunkConfig.getXmlNamespace(), "chunk-metadata");
-            // Re: possibly converting JSON to XML - Copilot recommends using the serialized string, as there's no
-            // "correct" way for converting JSON to XML, particularly in regard to arrays. If the user wants XML
-            // documents, they can always e.g. use a REST transform to determine how they want to represent the JSON
-            // as XML.
-            metadataElement.setTextContent(chunkInputs.getMetadata().toString());
-            chunk.appendChild(metadataElement);
-        }
-
         var domChunk = new DOMChunk(doc, chunk, this.xmlChunkConfig, this.xPathFactory);
         if (chunkInputs.getEmbedding() != null) {
             domChunk.addEmbedding(chunkInputs.getEmbedding(), chunkInputs.getModelName());
