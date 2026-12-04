@@ -6,7 +6,9 @@ package com.marklogic.spark.core.nuclia;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.marklogic.spark.Options;
 import com.marklogic.spark.Util;
+import com.marklogic.spark.core.ExternalServiceValidator;
 import okhttp3.*;
 import okhttp3.sse.EventSource;
 import okhttp3.sse.EventSources;
@@ -77,8 +79,11 @@ public class DefaultNuaClient implements NuaClient {
          *
          * @param apiUrl the Nuclia API base URL
          * @return this builder
+         * @throws com.marklogic.spark.ConnectorException if the URL is not an HTTPS URL or its host is a loopback,
+         *                                                link-local, or otherwise non-routable address
          */
         public Builder withApiUrl(String apiUrl) {
+            ExternalServiceValidator.validateHttpsUrl(Options.WRITE_NUCLIA_API_URL, apiUrl);
             this.apiUrl = apiUrl;
             return this;
         }
