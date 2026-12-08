@@ -6,7 +6,6 @@ package com.marklogic.spark.core;
 import com.marklogic.spark.ConnectorException;
 
 import java.net.InetAddress;
-import java.net.URI;
 import java.net.UnknownHostException;
 
 /**
@@ -20,25 +19,6 @@ public abstract class ExternalServiceValidator {
 
     // AWS IMDS IPv6 endpoint; it is a unique local address and thus not caught by the standard address checks.
     private static final String AWS_IMDS_IPV6 = "fd00:ec2:0:0:0:0:0:254";
-
-    /**
-     * Requires the URL to be a well-formed HTTPS URL with a host that does not resolve to a blocked address.
-     */
-    public static void validateHttpsUrl(String optionName, String url) {
-        final URI uri;
-        try {
-            uri = new URI(url.trim());
-        } catch (Exception e) {
-            throw new ConnectorException(String.format("Invalid value for option %s: %s; cause: %s",
-                optionName, url, e.getMessage()), e);
-        }
-
-        if (!"https".equalsIgnoreCase(uri.getScheme())) {
-            throw new ConnectorException(String.format("Invalid value for option %s: %s; the URL must use https.",
-                optionName, url));
-        }
-        validateHost(optionName, uri.getHost());
-    }
 
     /**
      * Requires the host to be non-empty and to not be, or resolve to, a loopback, link-local, wildcard, or multicast
