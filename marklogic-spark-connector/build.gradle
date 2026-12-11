@@ -47,6 +47,15 @@ dependencies {
     implementation("org.apache.thrift:libthrift:0.25.0") {
       because "Bumped from 0.24.0; this is brought in by jena-arq."
     }
+    // Temporary overrides to keep jaxb-core and jaxb-runtime aligned on a patched version.
+    // Remove both constraints after upgrading marklogic-client-api to a version that
+    // provides JAXB 4.0.10 or later.
+    implementation("org.glassfish.jaxb:jaxb-core:4.0.10") {
+      because "Bumped from 4.0.6, brought in by marklogic-client-api; see MLE-35058."
+    }
+    implementation("org.glassfish.jaxb:jaxb-runtime:4.0.10") {
+      because "Bumped from 4.0.6, brought in by marklogic-client-api; must match jaxb-core. See MLE-35058."
+    }
   }
 
   // Need to compile against Spark, but its libraries are not part of the connector jar.
