@@ -2,101 +2,158 @@
 
 def publishGradleHome = null
 
-pipeline {
-  agent { label 'ml-r8-clt03' }
+def runtests(){
+  // 'set -e' causes the script to fail if any command fails.
+  sh label:'deploy-test-app', script: '''#!/bin/bash
+    set -e
+    export JAVA_HOME=$JAVA17_HOME_DIR
+    export GRADLE_USER_HOME=$WORKSPACE/$GRADLE_DIR
+    export PATH=$JAVA_HOME/bin:$PATH
+    cd marklogic-spark-connector
+    ./gradlew -i mlWaitTillReady
+    ./gradlew -i mlWaitTillReady
+    ./gradlew mlTestConnections
+    ./gradlew -i mlDeploy
+    echo "Loading data a second time to try to avoid Optic bug with duplicate rows being returned."
+    ./gradlew -i mlLoadData
+  '''
+
+  sh label:'test', script: '''#!/bin/bash
+    set -e
+    export JAVA_HOME=$JAVA17_HOME_DIR
+    export GRADLE_USER_HOME=$WORKSPACE/$GRADLE_DIR
+    export PATH=$JAVA_HOME/bin:$PATH
+    cd marklogic-spark-connector
+    ./gradlew clean test jacocoTestReport || true
+  '''
+  junit '**/build/**/*.xml'
+}
+
+def tearDownDocker() {
+  updateWorkspacePermissions()
+  sh label:'mlcleanup', script: '''#!/bin/bash
+    cd marklogic-spark-connector
+    docker-compose down -v || true
+  '''
+  cleanupDocker()
+}
+
+pipeline{
+  agent none
+
+  triggers{
+    parameterizedCron(env.BRANCH_NAME == "develop" ? "00 02 * * * % regressions=true" : "")
+  }
+  parameters{
+    booleanParam(name: 'regressions', defaultValue: false, description: 'indicator if build is for regressions')
+    booleanParam(name: 'CONFIRM_TEST_PUBLISH', defaultValue: false, description: 'Confirm publishing a uniquely versioned test snapshot')
+  }
 
   options {
     checkoutToSubdirectory 'marklogic-spark-connector'
+    buildDiscarder logRotator(artifactDaysToKeepStr: '7', artifactNumToKeepStr: '', daysToKeepStr: '30', numToKeepStr: '')
   }
 
-  parameters {
-    booleanParam(
-      name: 'CONFIRM_TEST_PUBLISH',
-      defaultValue: false,
-      description: 'Publish a uniquely versioned test artifact to the configured repository'
-    )
+  environment{
+    JAVA17_HOME_DIR="/home/builder/java/jdk-17.0.2"
+    GRADLE_DIR   =".gradle"
+    DMC_USER     = credentials('MLBUILD_USER')
+    DMC_PASSWORD = credentials('MLBUILD_PASSWORD')
   }
 
-  environment {
-    JAVA17_HOME_DIR = '/home/builder/java/jdk-17.0.2'
-  }
+  stages{
 
-  stages {
-    stage('Publish test snapshot') {
-      steps {
+    stage('tests'){
+      agent {label 'ml-r8-clt03'}
+      steps{
+        cleanupDocker()
+        sh label:'mlsetup', script: '''#!/bin/bash
+            echo "Removing any running MarkLogic server and clean up MarkLogic data directory"
+            sudo /usr/local/sbin/mladmin remove
+            docker-compose down -v || true
+            sudo /usr/local/sbin/mladmin cleandata
+            cd marklogic-spark-connector
+            MARKLOGIC_LOGS_VOLUME=/tmp docker-compose up -d --build
+          '''
+        runtests()
+      }
+      post{
+        always{
+          tearDownDocker()
+        }
+      }
+    }
+
+    stage('publish'){
+      agent {label 'ml-r8-clt03'}
+      steps{
         script {
           if (!params.CONFIRM_TEST_PUBLISH) {
-            error('Select CONFIRM_TEST_PUBLISH to publish the test snapshot.')
+            error('Select CONFIRM_TEST_PUBLISH to publish a test snapshot.')
           }
-
           publishGradleHome = sh(
             script: 'mktemp -d "$WORKSPACE/gradle-publish-XXXXXXXXXX"',
             returnStdout: true
           ).trim()
-        }
-
-        writeFile file: 'check-test-publish.gradle', text: '''
-          gradle.taskGraph.whenReady { graph ->
-            def url = System.getenv('ORG_GRADLE_PROJECT_publishUrl')
-            def user = System.getenv('ORG_GRADLE_PROJECT_mavenUser')
-            def password = System.getenv('ORG_GRADLE_PROJECT_mavenPassword')
-            def testVersion = System.getenv('TEST_VERSION')
-            def publishTaskPath = ':marklogic-spark-connector:publishMainJavaPublicationToMavenRepository'
-
-            if (!url || !user || !password || !testVersion) {
-              throw new GradleException('Publishing URL, credentials or test version is missing')
-            }
-
-            def task = graph.allTasks.find { it.path == publishTaskPath }
-            if (task == null) {
-              throw new GradleException("Expected publish task not found: ${publishTaskPath}")
-            }
-
-            def repository = task.repository
-            if (repository.url.toString().replaceAll('/+$', '') != url.replaceAll('/+$', '') ||
-                repository.credentials.username != user ||
-                repository.credentials.password != password ||
-                task.publication.version != testVersion) {
-              throw new GradleException("Publishing configuration mismatch: ${publishTaskPath}")
-            }
-
-            println "Verified publishing configuration: ${publishTaskPath}"
-          }
-        '''
-
-        withEnv(["GRADLE_USER_HOME=${publishGradleHome}"]) {
-          withCredentials([usernamePassword(
-            credentialsId: 'ml-maven-artifactory-publish',
-            usernameVariable: 'ORG_GRADLE_PROJECT_mavenUser',
-            passwordVariable: 'ORG_GRADLE_PROJECT_mavenPassword'
-          )]) {
-            dir('marklogic-spark-connector') {
-              sh '''#!/bin/bash
+          withEnv(["GRADLE_USER_HOME=${publishGradleHome}"]) {
+            withCredentials([usernamePassword(
+              credentialsId: 'ml-maven-artifactory-publish',
+              usernameVariable: 'ORG_GRADLE_PROJECT_mavenUser',
+              passwordVariable: 'ORG_GRADLE_PROJECT_mavenPassword'
+            )]) {
+              sh label:'publish', script: '''#!/bin/bash
                 set -e
                 set +x
-
                 : "${ORG_GRADLE_PROJECT_publishUrl:?Global publish URL is missing}"
                 : "${ORG_GRADLE_PROJECT_mavenUser:?Maven username is missing}"
                 : "${ORG_GRADLE_PROJECT_mavenPassword:?Maven password is missing}"
 
-                export JAVA_HOME="$JAVA17_HOME_DIR"
-                export PATH="$JAVA_HOME/bin:$PATH"
+                export JAVA_HOME=$JAVA17_HOME_DIR
+                export PATH=$JAVA_HOME/bin:$PATH
                 TEST_VERSION="0.0.0-jenkins-test-$(cat /proc/sys/kernel/random/uuid)-SNAPSHOT"
                 export TEST_VERSION
                 echo "Test version: $TEST_VERSION"
 
-                ./gradlew --no-daemon clean
-                ./gradlew --no-daemon -I "$WORKSPACE/check-test-publish.gradle" \
-                  -Pversion="$TEST_VERSION" \
-                  :marklogic-spark-connector:publishMainJavaPublicationToMavenRepository
+                cat > "$GRADLE_USER_HOME/check-publish.gradle" <<'EOF'
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
+import org.gradle.api.publish.maven.tasks.PublishToMavenLocal
+import org.gradle.api.publish.ivy.tasks.PublishToIvyRepository
+
+gradle.taskGraph.whenReady { graph ->
+  def expectedPath = ':marklogic-spark-connector:publishMainJavaPublicationToMavenRepository'
+  def publishTasks = graph.allTasks.findAll {
+    it instanceof PublishToMavenRepository ||
+    it instanceof PublishToMavenLocal ||
+    it instanceof PublishToIvyRepository
+  }
+  if (publishTasks.size() != 1 || publishTasks[0].path != expectedPath) {
+    throw new GradleException("Unexpected publish tasks: ${publishTasks*.path}")
+  }
+  def task = publishTasks[0]
+  def url = System.getenv('ORG_GRADLE_PROJECT_publishUrl')
+  def user = System.getenv('ORG_GRADLE_PROJECT_mavenUser')
+  def password = System.getenv('ORG_GRADLE_PROJECT_mavenPassword')
+  def version = System.getenv('TEST_VERSION')
+  if (task.repository.url.toString().replaceAll('/+$', '') != url.replaceAll('/+$', '') ||
+      task.repository.credentials.username != user ||
+      task.repository.credentials.password != password ||
+      task.publication.version != version) {
+    throw new GradleException("Test publishing configuration mismatch: ${task.path}")
+  }
+  println "Verified publishing configuration: ${task.path}"
+}
+EOF
+
+                cd marklogic-spark-connector
+                ./gradlew clean
+                ./gradlew -I "$GRADLE_USER_HOME/check-publish.gradle" -Pversion="$TEST_VERSION" publish
               '''
             }
           }
         }
       }
-
       post {
-        always {
+        cleanup {
           script {
             if (publishGradleHome) {
               withEnv(["PUBLISH_GRADLE_HOME=${publishGradleHome}"]) {
@@ -109,6 +166,34 @@ pipeline {
               }
             }
           }
+        }
+      }
+    }
+
+    stage('regressions'){
+      agent {label 'ml-r8-clt03'}
+      when{
+        allOf{
+          branch 'develop'
+          expression {return params.regressions}
+        }
+      }
+      steps{
+            cleanupDocker()
+            sh label:'mlsetup', script: '''#!/bin/bash
+                echo "Removing any running MarkLogic server and clean up MarkLogic data directory"
+                sudo /usr/local/sbin/mladmin remove
+                sudo /usr/local/sbin/mladmin cleandata
+                cd marklogic-spark-connector
+                mkdir -p docker/marklogic/logs
+                docker-compose down -v || true
+                MARKLOGIC_LOGS_VOLUME=/tmp docker-compose up -d --build
+            '''
+            runtests()
+      }
+      post{
+        always{
+          tearDownDocker()
         }
       }
     }
