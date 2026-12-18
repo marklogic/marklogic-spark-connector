@@ -157,6 +157,7 @@ public class WriteContext extends ContextSupport {
             )
             .canonicalizeJson(getBooleanOption(Options.WRITE_INCREMENTAL_CANONICALIZE_JSON, true))
             .hashKeyName(getStringOption(Options.WRITE_INCREMENTAL_HASH_KEY_NAME))
+            .sourceUriKeyName(getStringOption(Options.WRITE_INCREMENTAL_SOURCE_URI_KEY_NAME))
             .timestampKeyName(getStringOption(Options.WRITE_INCREMENTAL_TIMESTAMP_KEY_NAME))
             .onDocumentsSkipped(skippedDocs -> {
                 long totalSkippedCount = WriteProgressLogger.logSkippedProgressIfNecessary(skippedDocs.length);
@@ -246,8 +247,9 @@ public class WriteContext extends ContextSupport {
         final String uriTemplate = getProperties().get(Options.WRITE_URI_TEMPLATE);
         final String optionAlias = getOptionNameForMessage(Options.WRITE_URI_TEMPLATE);
         final boolean warnOnMissingField = getBooleanOption(Options.WRITE_URI_TEMPLATE_WARN_ON_MISSING_FIELD, false);
+        final boolean hashValues = getBooleanOption(Options.WRITE_URI_TEMPLATE_HASH_VALUES, false);
 
-        factory.withUriMaker(new SparkRowUriMaker(uriTemplate, optionAlias, warnOnMissingField));
+        factory.withUriMaker(new SparkRowUriMaker(uriTemplate, optionAlias, warnOnMissingField, hashValues));
 
         Stream.of(Options.WRITE_URI_PREFIX, Options.WRITE_URI_SUFFIX, Options.WRITE_URI_REPLACE).forEach(option -> {
             String value = getProperties().get(option);

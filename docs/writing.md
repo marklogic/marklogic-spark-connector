@@ -171,6 +171,20 @@ As of the 3.0.0 release, you can set the new `spark.marklogic.write.uriTemplate.
 so that if an expression in a URI template cannot be resolved for a row, the error is logged as a warning instead of 
 thrown. In addition, the expression will be replaced with "UNRESOLVED-" followed by a random UUID.
 
+As of the 3.2.0 release, you can set the new `spark.marklogic.write.uriTemplate.hashValues` option to `true` to 
+hash each resolved expression value using SHA-256 (lowercase hex) before substituting it into the URI template:
+
+    .option("spark.marklogic.write.uriTemplate", "/example/{organization}/{employee_id}.json")
+    .option("spark.marklogic.write.uriTemplate.hashValues", "true")
+
+When enabled, every resolved expression in the template is individually hashed into a 64-character lowercase hex 
+string. If `spark.marklogic.write.uriTemplate.warnOnMissingField` is also set, unresolved expressions are still 
+replaced with "UNRESOLVED-" followed by a random UUID and are not hashed. 
+This is useful for preventing sensitive values (such as employee IDs or national IDs) from appearing verbatim in 
+document URIs, and for generating deterministic, repeatable URIs from tabular datasets that lack file paths (which is 
+especially valuable when combined with incremental write). Note that this unsalted hashing provides pseudonymization, 
+not complete anonymization, as low-entropy inputs could potentially be recovered via dictionary or brute-force attacks.
+
 If you are writing file rows that conform to 
 [Spark's binaryFile schema](https://spark.apache.org/docs/latest/sql-data-sources-binaryFile.html), the `path`, 
 `modificationTime`, and `length` columns will be available for use with the template. The `content` column will not be
@@ -222,7 +236,7 @@ The options controlling the splitter feature are:
 | --- | --- |
 | spark.marklogic.write.splitter.xpath | Enables the splitter feature by defining an XPath expression for selecting text to split in a document. | 
 | spark.marklogic.write.splitter.jsonPointers | Enables the splitter feature by defining one or more newline-delimited JSON Pointer expressions for selecting text to split in a document. |
-| spark.marklogic.writer.splitter.text | Enables the splitter feature by declaring that all the text in a document should be split. This is typically for text documents, but can be used for JSON and XML as well. |
+| spark.marklogic.write.splitter.text | Enables the splitter feature by declaring that all the text in a document should be split. This is typically for text documents, but can be used for JSON and XML as well. |
 | spark.marklogic.write.splitter.maxChunkSize | Defines the maximum chunk size in characters. Defaults to 1000. |
 | spark.marklogic.write.splitter.maxOverlapSize | Defines the maximum overlap size in characters between two chunks. Defaults to 0. |
 | spark.marklogic.write.splitter.regex | Defines a regex for splitting text into chunks. The default strategy is LangChain4J's "recursive" strategy that splits on paragraphs, sentences, lines, and words. |
@@ -232,7 +246,9 @@ The options controlling the splitter feature are:
 | spark.marklogic.write.splitter.sidecar.maxChunks | Configures the connector to write chunks to separate "sidecar" documents instead of to the source document (the default behavior). Defines the maximum number of chunks to write to a sidecar document. |
 | spark.marklogic.write.splitter.sidecar.documentType | Defines the type - either JSON or XML - of each chunk document. Defaults to the type of the source document. | 
 | spark.marklogic.write.splitter.sidecar.collections | Comma-delimited list of collections to assign to each chunk document. | 
-| spark.marklogic.write.splitter.sidecar.permissions | Comma-delimited list of roles and capabilities to assign to each chunk document. If not defined, chunk documents will inherit the permissions defined by `spark.marklogic.write.permissions`.
+| spark.marklogic.write.splitter.sidecar.permissions | Comma-delimited list of roles and capabilities to assign to each chunk document. If not defined, chunk documents will inherit the permissions defined by `spark.marklogic.write.permissions`, unless `spark.marklogic.write.splitter.sidecar.inheritPermissions` is `true`.
+| spark.marklogic.write.splitter.sidecar.inheritCollections | If `true`, each chunk document is assigned the collections of its source document as written to MarkLogic, combined with any collections in `spark.marklogic.write.splitter.sidecar.collections`. When text is extracted, the source document is the extracted text document, so chunk documents inherit the collections defined by `spark.marklogic.write.extractedText.collections`. Defaults to `false`. |
+| spark.marklogic.write.splitter.sidecar.inheritPermissions | If `true`, each chunk document is assigned the permissions of its source document as written to MarkLogic, combined with any permissions in `spark.marklogic.write.splitter.sidecar.permissions`. When text is extracted, the source document is the extracted text document, so chunk documents inherit the permissions defined by `spark.marklogic.write.extractedText.permissions`. Defaults to `false`. |
 | spark.marklogic.write.splitter.sidecar.rootName | Root name for a JSON or XML sidecar chunk document. |
 | spark.marklogic.write.splitter.sidecar.uriPrefix | URI prefix for each sidecar chunk document. If defined, will be followed by a UUID. |
 | spark.marklogic.write.splitter.sidecar.uriSuffix | URI suffix for each sidecar chunk document. If defined, will be preceded by a UUID. |
@@ -253,7 +269,7 @@ The options controlling the embedder feature are:
 | spark.marklogic.write.embedder.embedding.namespace | Allows for an optional namespace to be assigned to the embedding element in an XML chunk. | 
 | spark.marklogic.write.embedder.batchSize | Defines the number of chunks to send to the embedding model in a single call. Defaults to 1. | 
 | spark.marklogic.write.embedder.prompt | New in 2.7.0 - optional prompt to prepend to the text sent to the embedding model. Useful for providing context or other information to the embedding model. |
-| spark.marklogic.write.embedder.base64encode | New in 2.7.0 - encodes each vector produced by the embedding model using a format compliant with the new vector encoding functions in MarkLogic 12. Useful for reducing the size of vectors in your documents. |
+| spark.marklogic.write.embedder.base64Encode | New in 2.7.0 - encodes each vector produced by the embedding model using a format compliant with the new vector encoding functions in MarkLogic 12. Useful for reducing the size of vectors in your documents. |
 
 ### Streaming support
 

@@ -1,11 +1,12 @@
 /*
- * Copyright (c) 2023-2025 Progress Software Corporation and/or its subsidiaries or affiliates. All Rights Reserved.
+ * Copyright (c) 2023-2026 Progress Software Corporation and/or its subsidiaries or affiliates. All Rights Reserved.
  */
 package com.marklogic.spark.reader.document;
 
 import com.marklogic.client.document.DocumentManager;
 import com.marklogic.client.io.DocumentMetadataHandle;
 import com.marklogic.spark.ConnectorException;
+import com.marklogic.spark.dom.DOMHelper;
 import org.apache.spark.sql.catalyst.expressions.GenericInternalRow;
 import org.apache.spark.sql.catalyst.util.ArrayBasedMapData;
 import org.apache.spark.sql.catalyst.util.ArrayData;
@@ -43,14 +44,14 @@ public class DocumentRowBuilder {
     private DocumentMetadataHandle metadata;
 
     public DocumentRowBuilder(List<String> metadataCategories) {
-        this.saxBuilder = new SAXBuilder();
+        this.saxBuilder = DOMHelper.newSecureSAXBuilder();
         this.xmlOutputter = new XMLOutputter();
         this.metadataCategories = metadataCategories != null ? metadataCategories : new ArrayList<>();
         this.requestedMetadata = null;
     }
 
     public DocumentRowBuilder(Set<DocumentManager.Metadata> requestedMetadata) {
-        this.saxBuilder = new SAXBuilder();
+        this.saxBuilder = DOMHelper.newSecureSAXBuilder();
         this.xmlOutputter = new XMLOutputter();
         this.requestedMetadata = requestedMetadata;
         this.metadataCategories = null;

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2025 Progress Software Corporation and/or its subsidiaries or affiliates. All Rights Reserved.
+ * Copyright (c) 2023-2026 Progress Software Corporation and/or its subsidiaries or affiliates. All Rights Reserved.
  */
 package com.marklogic.spark.reader.file;
 
@@ -12,14 +12,20 @@ import org.apache.spark.sql.Dataset;
 import org.apache.spark.sql.Row;
 import org.jdom2.Namespace;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import scala.collection.Seq;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ReadMlcpArchiveFilesTest extends AbstractIntegrationTest {
 
@@ -28,6 +34,7 @@ class ReadMlcpArchiveFilesTest extends AbstractIntegrationTest {
     private static final int QUALITY_COLUMN = 5;
     private static final int PROPERTIES_COLUMN = 6;
     private static final int METADATAVALUES_COLUMN = 7;
+    private static final String SECRET = "TOP-SECRET-CONTENT";
 
     /**
      * Depends on an MLCP archive file containing the two XML documents and their metadata entries as produced by
@@ -215,6 +222,60 @@ class ReadMlcpArchiveFilesTest extends AbstractIntegrationTest {
             "as it's the second metadata entry that is missing a content entry. It should also get 2 rows from " +
             "files-with-all-metadata.mlcp.zip. And the error from the missing content entry should be logged but " +
             "not thrown.");
+    }
+
+    @Test
+    void metadataEntryWithDoctype(@TempDir Path tempDir) throws IOException {
+        Dataset<Row> dataset = newSparkSession().read()
+            .format(CONNECTOR_IDENTIFIER)
+            .option(Options.READ_FILES_TYPE, "mlcp_archive")
+            .load(writeArchiveWithExternalEntity(tempDir).toString());
+
+        ConnectorException ex = assertThrowsConnectorException(dataset::count);
+        String message = ex.getMessage();
+        assertTrue(message.startsWith("Unable to read metadata for entry: /xxe/1.xml.metadata"), "Unexpected message: " + message);
+        assertTrue(message.contains("disallow-doctype-decl"), "Unexpected message: " + message);
+        assertFalse(message.contains(SECRET), "The error must not contain the file content: " + message);
+    }
+
+    @Test
+    void dontAbortOnMetadataEntryWithDoctype(@TempDir Path tempDir) throws IOException {
+        List<Row> rows = newSparkSession().read()
+            .format(CONNECTOR_IDENTIFIER)
+            .option(Options.READ_FILES_TYPE, "mlcp_archive")
+            .option(Options.READ_FILES_ABORT_ON_FAILURE, false)
+            .option(Options.READ_NUM_PARTITIONS, 1)
+            .load(
+                writeArchiveWithExternalEntity(tempDir).toString(),
+                "src/test/resources/mlcp-archive-files/files-with-all-metadata.mlcp.zip"
+            )
+            .sort(new Column("URI"))
+            .collectAsList();
+
+        assertEquals(2, rows.size(), "With a single partition, the reader should log the error for the archive " +
+            "containing the DOCTYPE, skip that archive, and continue to the next file, returning the 2 rows from " +
+            "files-with-all-metadata.mlcp.zip.");
+        assertEquals("/test/1.xml", rows.get(0).getString(0));
+        assertEquals("/test/2.xml", rows.get(1).getString(0));
+    }
+
+    /**
+     * Writes an MLCP archive whose metadata entry tries to read a local file via an XML external entity (CWE-611).
+     */
+    private Path writeArchiveWithExternalEntity(Path tempDir) throws IOException {
+        Path secretFile = Files.writeString(tempDir.resolve("secret.txt"), SECRET);
+        String metadata = "<!DOCTYPE x [<!ENTITY xxe SYSTEM \"" + secretFile.toUri() + "\">]>" +
+            "<com.marklogic.contentpump.DocumentMetadata><collectionsList><string>&xxe;</string></collectionsList>" +
+            "</com.marklogic.contentpump.DocumentMetadata>";
+
+        Path archive = tempDir.resolve("xxe.mlcp.zip");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+            zip.putNextEntry(new ZipEntry("/xxe/1.xml.metadata"));
+            zip.write(metadata.getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new ZipEntry("/xxe/1.xml"));
+            zip.write("<hello>world</hello>".getBytes(StandardCharsets.UTF_8));
+        }
+        return archive;
     }
 
     private void verifyFirstRow(Row row) {

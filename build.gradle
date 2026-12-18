@@ -1,7 +1,7 @@
 plugins {
   id 'net.saliman.properties' version '1.6.0'
   id "java-library"
-  id "org.sonarqube" version "6.3.1.5724"
+  id "org.sonarqube" version "7.0.1.6134"
 }
 
 sonar {
@@ -40,6 +40,17 @@ subprojects {
 //    mavenLocal()
     maven {
       url = "https://bed-artifactory.bedford.progress.com:443/artifactory/ml-maven-snapshots/"
+    }
+
+    // Allows for resolving the Spark connector dependency from a GH packages repository.
+    if (project.hasProperty("ghPackagesUrl")) {
+      maven {
+        url ghPackagesUrl
+        credentials {
+          username = ghActor
+          password = ghToken
+        }
+      }
     }
   }
 

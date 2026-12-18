@@ -6,6 +6,7 @@ package com.marklogic.spark.core.splitter;
 import com.marklogic.client.document.DocumentWriteOperation;
 import com.marklogic.client.impl.DocumentWriteOperationImpl;
 import com.marklogic.client.io.DOMHandle;
+import com.marklogic.client.io.DocumentMetadataHandle;
 import com.marklogic.client.io.Format;
 import com.marklogic.spark.ConnectorException;
 import com.marklogic.spark.Util;
@@ -74,8 +75,11 @@ class XmlChunkDocumentProducer extends AbstractChunkDocumentProducer {
         }
 
         final String chunkDocumentUri = makeChunkDocumentUri(sourceDocument, "xml");
+        DocumentMetadataHandle sourceMeta = sourceDocument.getMetadata() instanceof DocumentMetadataHandle
+            ? (DocumentMetadataHandle) sourceDocument.getMetadata()
+            : null;
         return new DocumentAndChunks(
-            new DocumentWriteOperationImpl(chunkDocumentUri, chunkConfig.getMetadata(), new DOMHandle(doc)),
+            new DocumentWriteOperationImpl(chunkDocumentUri, chunkConfig.buildChunkMetadata(sourceMeta), new DOMHandle(doc)),
             addedChunks
         );
     }
@@ -124,16 +128,6 @@ class XmlChunkDocumentProducer extends AbstractChunkDocumentProducer {
                 Node childNode = classificationResponse.getChildNodes().item(i);
                 classificationNode.appendChild(doc.importNode(childNode, true));
             }
-        }
-
-        if (chunkInputs.getMetadata() != null) {
-            Element metadataElement = doc.createElementNS(chunkConfig.getXmlNamespace(), "chunk-metadata");
-            // Re: possibly converting JSON to XML - Copilot recommends using the serialized string, as there's no
-            // "correct" way for converting JSON to XML, particularly in regard to arrays. If the user wants XML
-            // documents, they can always e.g. use a REST transform to determine how they want to represent the JSON
-            // as XML.
-            metadataElement.setTextContent(chunkInputs.getMetadata().toString());
-            chunk.appendChild(metadataElement);
         }
 
         var domChunk = new DOMChunk(doc, chunk, this.xmlChunkConfig, this.xPathFactory);

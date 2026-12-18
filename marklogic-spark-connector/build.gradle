@@ -17,7 +17,7 @@ configurations {
       force "org.apache.logging.log4j:log4j-layout-template-json:2.26.0"
 
       // Compile/test dependency via Spark; resolves BDSA-2026-24084
-      force "at.yawk.lz4:lz4-java:1.11.1"
+      force "at.yawk.lz4:lz4-java:1.12.1"
     }
   }
 }
@@ -27,8 +27,16 @@ configurations.configureEach {
      // This is a test-only / compile-only dependency, but doing this as it helps ensure tests pass as Flux
      // will need it bumped for sure.
      if (details.requested.group.equals("io.netty") and (details.requested.version.startsWith("4.1.") || details.requested.version.startsWith("4.2."))) {
-       details.useVersion "4.2.16.Final"
+        details.useVersion "4.2.20.Final"
        details.because "Forcing Spark 4.x to use latest Netty to minimize CVEs"
+     }
+
+     // The Java Client's jackson-bom brings in 2.22.1, which is affected by BDSA-2026-26434 / GHSA-649p-m576-vr99.
+     // All Jackson modules must stay on the same version. jackson-annotations only has major.minor versions.
+     if (details.requested.group.startsWith("com.fasterxml.jackson")) {
+       def isAnnotations = details.requested.name.equals("jackson-annotations")
+       details.useVersion isAnnotations ? jacksonVersion.replaceFirst(/\.\d+$/, "") : jacksonVersion
+       details.because "Aligning Jackson to ${jacksonVersion} to resolve BDSA-2026-26434"
      }
    }
  }
@@ -36,8 +44,8 @@ configurations.configureEach {
 dependencies {
   // Overrides are needed here for runtime dependencies so that Flux picks up the overridden dependency as well.
   constraints {
-    implementation("org.apache.thrift:libthrift:0.24.0") {
-      because "Bumping from 0.22.0 to 0.24.0 to eliminate several CVEs; this is brought in by jena-arq."
+    implementation("org.apache.thrift:libthrift:0.25.0") {
+      because "Bumped from 0.24.0; this is brought in by jena-arq."
     }
   }
 
@@ -52,7 +60,7 @@ dependencies {
   // This is compileOnly as Spark will provide its own copy at runtime.
   compileOnly "com.fasterxml.jackson.core:jackson-databind:${jacksonVersion}"
 
-  implementation "com.marklogic:marklogic-client-api:8.1.0"
+  implementation "com.marklogic:marklogic-client-api:8.2.1"
 
   // For logging.
   implementation "org.slf4j:jcl-over-slf4j:2.0.17"
@@ -83,9 +91,6 @@ dependencies {
   // Need this so that an OkHttpClientConfigurator can be created.
   // Only needs compileOnly, as the Java Client brings this as an implementation dependency.
   compileOnly 'com.squareup.okhttp3:okhttp:5.4.0'
-
-  // For Nuclia support
-  implementation 'com.squareup.okhttp3:okhttp-sse:5.4.0'
 
   // Automatic loading of test framework implementation dependencies is deprecated.
   // https://docs.gradle.org/current/userguide/upgrading_version_8.html#test_framework_implementation_dependencies

@@ -7,6 +7,7 @@ import com.marklogic.spark.ConnectorException;
 import com.marklogic.spark.ContextSupport;
 import com.marklogic.spark.Options;
 import com.marklogic.spark.Util;
+import com.marklogic.spark.api.FileWriteListener;
 import com.marklogic.spark.reader.document.DocumentRowSchema;
 import org.apache.commons.io.IOUtils;
 import org.apache.hadoop.fs.FileSystem;
@@ -19,6 +20,7 @@ import org.apache.spark.util.SerializableConfiguration;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.zip.ZipEntry;
@@ -71,6 +73,15 @@ public class ZipFileWriter implements DataWriter<InternalRow> {
     private int zipEntryCounter;
     private boolean hasLoggedThresholdWarning;
 
+    // Support for notifying a FileWriteListener as URIs are processed. Distinct from zipEntryCounter above, which
+    // increments once per zip entry (content and, when present, metadata are each their own entry) -- a caller
+    // reporting on "documents processed" wants one count per URI regardless of whether it produced one or two
+    // zip entries.
+    private final FileWriteListener fileWriteListener;
+    private final int fileWriteListenerProgressInterval;
+    private long uriCounter;
+    private long nextFileWriteListenerThreshold;
+
     ZipFileWriter(Map<String, String> properties, SerializableConfiguration hadoopConfiguration, int partitionId) {
         this(properties.get("path"), properties, hadoopConfiguration, partitionId, true);
     }
@@ -82,11 +93,42 @@ public class ZipFileWriter implements DataWriter<InternalRow> {
         this.context = new ContextSupport(properties);
         this.hadoopConfiguration = hadoopConfiguration;
         this.warnThreshold = context.getIntOption(Options.WRITE_FILES_ZIP_WARN_THRESHOLD, DEFAULT_WARN_THRESHOLD, 0);
+        this.fileWriteListener = makeFileWriteListener(properties);
+        this.fileWriteListenerProgressInterval = context.getIntOption(Options.WRITE_FILES_LISTENER_PROGRESS_INTERVAL, 0, 0);
+        this.nextFileWriteListenerThreshold = fileWriteListenerProgressInterval;
 
         if (createZipFileImmediately) {
             createZipFileAndContentWriter();
         }
     }
+
+    private static FileWriteListener makeFileWriteListener(Map<String, String> properties) {
+        final String className = properties.get(Options.WRITE_FILES_LISTENER_CLASS_NAME);
+        if (className == null || className.isEmpty()) {
+            return null;
+        }
+
+        Map<String, String> params = new HashMap<>();
+        properties.forEach((key, value) -> {
+            if (key.startsWith(Options.WRITE_FILES_LISTENER_PARAM_PREFIX)) {
+                params.put(key.substring(Options.WRITE_FILES_LISTENER_PARAM_PREFIX.length()), value);
+            }
+        });
+
+        Object listenerInstance;
+        try {
+            Class<?> clazz = Class.forName(className);
+            listenerInstance = clazz.getDeclaredConstructor(Map.class).newInstance(params);
+        } catch (Exception e) {
+            throw new ConnectorException(String.format("Failed to instantiate FileWriteListener class: %s", className), e);
+        }
+
+        if (listenerInstance instanceof FileWriteListener fileWriteListener) {
+            return fileWriteListener;
+        }
+        throw new ConnectorException(String.format("Class %s does not implement FileWriteListener", className));
+    }
+
 
     @Override
     public void write(InternalRow row) throws IOException {
@@ -99,6 +141,7 @@ public class ZipFileWriter implements DataWriter<InternalRow> {
         final String uri = row.getString(0);
         // As of 2.7.0, not doing any special handling for an "opaque" URI which appears to be fine as a zip entry name.
         final String entryName = uri;
+        FileUtil.verifyNoPathTraversal(entryName);
 
         String format = DocumentRowSchema.getFormat(row);
 
@@ -122,22 +165,50 @@ public class ZipFileWriter implements DataWriter<InternalRow> {
             zipEntryCounter++;
         }
         logThresholdWarningIfNecessary();
+        uriCounter++;
+        notifyFileWriteListenerIfNecessary();
     }
 
-    @Override
-    public void close() {
-        IOUtils.closeQuietly(zipOutputStream);
-        IOUtils.closeQuietly(contentWriter);
-    }
-
+    /**
+     * Closes the zip file before reporting success, so that a failure to finish writing it - e.g. writing the central
+     * directory or completing an object store upload - fails the Spark task instead of being silently ignored.
+     */
     @Override
     public WriterCommitMessage commit() {
+        closeZipOutputStream();
+        if (fileWriteListener != null) {
+            // Always report the true final count, even if it didn't land exactly on a progress-interval boundary.
+            fileWriteListener.onUrisProcessed(uriCounter);
+        }
         return new ZipCommitMessage(path, zipPath.toString(), zipEntryCounter);
     }
 
     @Override
     public void abort() {
         // No action to take.
+    }
+
+    @Override
+    public void close() {
+        try {
+            closeZipOutputStream();
+        } finally {
+            IOUtils.closeQuietly(contentWriter);
+        }
+    }
+
+    // Closes at most once, so close() after commit() - or after a failed commit() - does not retry finishing the zip.
+    private void closeZipOutputStream() {
+        if (zipOutputStream != null) {
+            ZipOutputStream stream = zipOutputStream;
+            zipOutputStream = null;
+            try {
+                stream.close();
+            } catch (IOException e) {
+                throw new ConnectorException(String.format("Unable to finish writing zip file %s; cause: %s",
+                    zipPath, e.getMessage()), e);
+            }
+        }
     }
 
     private void createZipFileAndContentWriter() {
@@ -179,8 +250,17 @@ public class ZipFileWriter implements DataWriter<InternalRow> {
      * @return the metadata entry name (e.g., "/doc.xml.BINARY.metadata")
      */
     private String buildMetadataEntryName(String entryName, String format) {
-        MetadataEntryName metadataEntryName = new MetadataEntryName(entryName, format);
-        return metadataEntryName.makeMetadataEntryName();
+        String metadataEntryName = new MetadataEntryName(entryName, format).makeMetadataEntryName();
+        // The entry name has already been validated, so a ".." segment here is introduced by the format, which comes
+        // from the row and is not otherwise validated.
+        if (FileUtil.hasPathTraversal(metadataEntryName)) {
+            throw new ConnectorException(String.format(
+                "Unable to write metadata for document with URI '%s'; its format '%s' results in the zip entry name " +
+                    "'%s', which contains a '..' path segment; that is not allowed as it could cause data to be " +
+                    "written outside of the directory that the zip file is extracted to.",
+                entryName, format, metadataEntryName));
+        }
+        return metadataEntryName;
     }
 
     private boolean hasMetadata(InternalRow row) {
@@ -237,6 +317,16 @@ public class ZipFileWriter implements DataWriter<InternalRow> {
                 zipPath.getName(), zipEntryCounter
             );
             hasLoggedThresholdWarning = true;
+        }
+    }
+
+    private void notifyFileWriteListenerIfNecessary() {
+        if (fileWriteListener == null || fileWriteListenerProgressInterval <= 0) {
+            return;
+        }
+        if (uriCounter >= nextFileWriteListenerThreshold) {
+            fileWriteListener.onUrisProcessed(uriCounter);
+            nextFileWriteListenerThreshold += fileWriteListenerProgressInterval;
         }
     }
 

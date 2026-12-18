@@ -226,6 +226,14 @@ public abstract class Options {
      */
     public static final String WRITE_URI_TEMPLATE_WARN_ON_MISSING_FIELD = "spark.marklogic.write.uriTemplate.warnOnMissingField";
 
+    /**
+     * Whether to hash resolved expression values before substituting them into the URI template.
+     * Defaults to false. When true, each resolved expression value is hashed using SHA-256 (lowercase hex).
+     *
+     * @since 3.2.0
+     */
+    public static final String WRITE_URI_TEMPLATE_HASH_VALUES = "spark.marklogic.write.uriTemplate.hashValues";
+
     public static final String WRITE_TRANSFORM_NAME = "spark.marklogic.write.transform";
     public static final String WRITE_TRANSFORM_PARAMS = "spark.marklogic.write.transformParams";
     public static final String WRITE_TRANSFORM_PARAMS_DELIMITER = "spark.marklogic.write.transformParamsDelimiter";
@@ -376,6 +384,20 @@ public abstract class Options {
     public static final String WRITE_SPLITTER_SIDECAR_PERMISSIONS = WRITE_SPLITTER_PREFIX + "sidecar.permissions";
 
     /**
+     * Whether sidecar chunk documents should inherit the collections of their source document.
+     *
+     * @since 3.2.0
+     */
+    public static final String WRITE_SPLITTER_SIDECAR_INHERIT_COLLECTIONS = WRITE_SPLITTER_PREFIX + "sidecar.inheritCollections";
+
+    /**
+     * Whether sidecar chunk documents should inherit the permissions of their source document.
+     *
+     * @since 3.2.0
+     */
+    public static final String WRITE_SPLITTER_SIDECAR_INHERIT_PERMISSIONS = WRITE_SPLITTER_PREFIX + "sidecar.inheritPermissions";
+
+    /**
      * Root name for a JSON or XML sidecar chunk document.
      *
      * @since 2.5.0
@@ -429,6 +451,32 @@ public abstract class Options {
 
     public static final String WRITE_RDF_FILES_FORMAT = "spark.marklogic.write.files.rdf.format";
     public static final String WRITE_RDF_FILES_GRAPH = "spark.marklogic.write.files.rdf.graph";
+
+    /**
+     * Fully-qualified class name of a {@code com.marklogic.spark.api.FileWriteListener} implementation to notify
+     * as URIs are processed while writing documents to zip files.
+     *
+     * @since 3.2.0
+     */
+    public static final String WRITE_FILES_LISTENER_CLASS_NAME = "spark.marklogic.write.files.listener.className";
+
+    /**
+     * Prefix for constructor parameters passed to the class identified by {@link #WRITE_FILES_LISTENER_CLASS_NAME}.
+     *
+     * @since 3.2.0
+     */
+    public static final String WRITE_FILES_LISTENER_PARAM_PREFIX = "spark.marklogic.write.files.listener.param.";
+
+    /**
+     * Number of URIs processed between calls to the {@code FileWriteListener} configured via
+     * {@link #WRITE_FILES_LISTENER_CLASS_NAME}. A URI counts once whether it results in one zip entry (content
+     * only) or two (content and metadata). Set to 0 (the default) to disable periodic callbacks; the listener,
+     * if configured, is still always invoked once more with the final count after the zip file has been fully
+     * written and closed.
+     *
+     * @since 3.2.0
+     */
+    public static final String WRITE_FILES_LISTENER_PROGRESS_INTERVAL = "spark.marklogic.write.files.listener.progressInterval";
 
     /**
      * When used in the reader phase while reading generic files, the connector will put a serialized {@code FileContext}
@@ -546,30 +594,6 @@ public abstract class Options {
      */
     public static final String WRITE_EMBEDDER_BASE64_ENCODE = WRITE_EMBEDDER_PREFIX + "base64Encode";
 
-    private static final String WRITE_NUCLIA_PREFIX = "spark.marklogic.write.nuclia.";
-
-    /**
-     * Nuclia NUA key for authentication. Required if any Nuclia options are used.
-     * See https://docs.rag.progress.cloud/docs/develop/python-sdk/nua/ for more information.
-     *
-     * @since 3.1.0
-     */
-    public static final String WRITE_NUCLIA_NUA_KEY = WRITE_NUCLIA_PREFIX + "nuaKey";
-
-    /**
-     * Nuclia API URL. Defaults to "https://aws-us-east-2-1.rag.progress.cloud/api/v1" if not specified.
-     *
-     * @since 3.1.0
-     */
-    public static final String WRITE_NUCLIA_API_URL = WRITE_NUCLIA_PREFIX + "apiUrl";
-
-    /**
-     * Maximum number of seconds to wait for Nuclia processing to complete. Defaults to 120 seconds.
-     *
-     * @since 3.1.0
-     */
-    public static final String WRITE_NUCLIA_TIMEOUT = WRITE_NUCLIA_PREFIX + "timeout";
-
     /**
      * Defines the host for classification requests
      *
@@ -641,6 +665,15 @@ public abstract class Options {
     public static final String WRITE_CLASSIFIER_OPTION_PREFIX = "spark.marklogic.write.classifier.option.";
 
     /**
+     * When true, skips whole-document classification so that only chunks are classified. This avoids one
+     * Classification Server request per document and omits the document-level classification element. Has no
+     * effect unless a classifier is configured. Defaults to false.
+     *
+     * @since 3.2.0
+     */
+    public static final String WRITE_CLASSIFIER_SKIP_DOCUMENT = "spark.marklogic.write.classifier.skipDocument";
+
+    /**
      * Enables the incremental write feature, defaulting to an Optic query that uses fromLexicons and depends on a
      * field range index.
      *
@@ -670,6 +703,15 @@ public abstract class Options {
      * @since 3.1.0
      */
     public static final String WRITE_INCREMENTAL_HASH_KEY_NAME = WRITE_INCREMENTAL + ".hashKeyName";
+
+    /**
+     * Name of the MarkLogic metadata key that holds the source URI value for identifying changed documents. No default
+     * value. Useful when the document to match against does not have the same URI as when it was originally written.
+     * When set, the source URI will be stored in the given metadata key as well.
+     *
+     * @since 3.2.0
+     */
+    public static final String WRITE_INCREMENTAL_SOURCE_URI_KEY_NAME = WRITE_INCREMENTAL + ".sourceUriKeyName";
 
     /**
      * Name of the optional MarkLogic metadata key that holds the timestamp value for identifying changed documents.
