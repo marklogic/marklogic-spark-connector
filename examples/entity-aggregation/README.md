@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2023-2026 Progress Software Corporation and/or its subsidiaries or affiliates. All Rights Reserved. -->
+
 This project demonstrates how Spark can be used to solve a common problem encountered when importing data from 
 a relational database into MarkLogic. In order to fit a logical entity - such as a person with many addresses - into a 
 set of tables, it is necessary to "break apart" the entity - i.e. person data is stored in a "persons" table, and address
