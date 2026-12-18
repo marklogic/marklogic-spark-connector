@@ -211,6 +211,9 @@ The following options control how the connector writes rows as documents to Mark
 | Option | Description | 
 | --- | --- |
 | spark.marklogic.write.abortOnFailure | Whether the Spark job should abort if a batch fails to be written; defaults to `true`. |
+| spark.marklogic.write.listener.className | New in 3.2.0; name of a class on the classpath that implements the interface `com.marklogic.spark.api.WriteListener`, which is notified of events during the write process. The class must have a constructor that accepts a `Map<String, String>`. |
+| spark.marklogic.write.listener.param. | New in 3.2.0; prefix for each option passed in a `Map<String, String>` to the constructor of the write listener class. |
+| spark.marklogic.write.listener.maxFailedDocuments | New in 3.2.0; maximum number of failed documents to include in the results sent to the write listener when the write completes; defaults to 0. |
 | spark.marklogic.write.batchSize | The number of documents written in a call to MarkLogic; defaults to 100. |
 | spark.marklogic.write.collections | Comma-delimited string of collection names to add to each document. |
 | spark.marklogic.write.documentType | Forces a document type when MarkLogic does not recognize a URI extension; must be one of `JSON`, `XML`, or `TEXT`. |
