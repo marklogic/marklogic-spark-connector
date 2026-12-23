@@ -16,8 +16,8 @@ obtaining the connector and deploying an example application to MarkLogic.
 The [PySpark installation guide](https://spark.apache.org/docs/latest/api/python/getting_started/install.html) describes
 how to install PySpark. As noted in that guide, you will need to install Python 3 first if you do not already have it
 installed. [pyenv](https://github.com/pyenv/pyenv#installation) is a popular choice for doing so, as it simplifies
-installing and switching between multiple versions of Python. Additionally, be sure to select a PySpark installation 
-that depends on Scala 2.12 and not Scala 2.13.
+installing and switching between multiple versions of Python. Additionally, be sure to install PySpark 4.2.0 or higher,
+which depends on Scala 2.13.
 
 Once you have installed PySpark, run the following from a command line to ensure PySpark is installed correctly:
 
@@ -30,7 +30,7 @@ shell by pressing `ctrl-D`.
 
 Run PySpark from the directory that you downloaded the connector to per the [setup instructions](setup.md):
 
-    pyspark --jars marklogic-spark-connector-3.1.0.jar
+    pyspark --jars marklogic-spark-connector-3.2.0.jar
 
 The `--jars` command line option is PySpark's method for utilizing Spark connectors. Each Spark environment should have
 a similar mechanism for including third party connectors; please see the documentation for your particular Spark
